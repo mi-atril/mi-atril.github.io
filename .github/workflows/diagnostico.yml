@@ -26,4 +26,4 @@ jobs:
           python -m pip install playwright
           python -m playwright install --with-deps chromium
       - name: Comprobar la copia de mapas
-        run: python -u pruebas/web_test.py copia_mapas
+        run: python -u pruebas/web_test.py preparar copia_mapas
