@@ -24,19 +24,16 @@ jobs:
       - run: |
           python -m pip install playwright
           python -m playwright install --with-deps chromium
-      - name: Diagnóstico con datos inventados
+      - name: Aislar el espacio ficticio
         run: |
           python - <<'PY'
           from pathlib import Path
           p = Path('pruebas/web_test.py')
           s = p.read_text()
-          old = '    await pg.click("[data-a=rellenar]"); await pg.wait_for_timeout(300)'
-          new = '    print("DIAGNOSTICO SERVICIOS", await pg.inner_text("body"), flush=True)\n' + old
-          assert old in s
-          s = s.replace(old, new, 1)
-          old = '            if not await pg.locator(".guia").count():'
-          new = '            print("DIAGNOSTICO GUIA", n, (await pg.inner_text("body"))[-2000:], flush=True)\n' + old
+          old = '    if aislada:\n'
+          new = '    if aislada or (espacio and not mock):\n'
           assert old in s
           p.write_text(s.replace(old, new, 1))
           PY
-          python pruebas/web_test.py tutorial equilibrio
+      - name: Comprobar tutorial y servicios
+        run: python pruebas/web_test.py tutorial equilibrio
