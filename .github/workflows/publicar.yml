@@ -1,11 +1,7 @@
 name: Publicar Atril
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
-  schedule:
-    - cron: '27 * * * *'
 
 permissions:
   contents: read
