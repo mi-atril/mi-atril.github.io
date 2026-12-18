@@ -1,0 +1,71 @@
+name: Publicar Atril
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '27 * * * *'
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - name: Obtener la versión publicada de Atril
+        uses: actions/checkout@v4
+        with:
+          repository: pac-al3/asignaciones
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+      - name: Comprobar tipos, lógica, caché y traducciones
+        run: pnpm check
+      - name: Comprobar los módulos compilados
+        run: |
+          pnpm build
+          git diff --exit-code -- js
+      - name: Preparar navegador
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Preparar conexión de prueba
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql
+          sudo env "PATH=$PATH" bash pruebas/nube/preparar.sh
+      - name: Comprobar seguridad, navegador y PWA
+        run: |
+          python pruebas/seguridad_web.py
+          python pruebas/web_test.py
+          python pruebas/web_test.py flujos_servicios pwa
+      - name: Preparar archivos publicados
+        run: |
+          mkdir _site
+          git archive HEAD | tar -x -C _site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Publicar
+        id: deploy
+        uses: actions/deploy-pages@v4
