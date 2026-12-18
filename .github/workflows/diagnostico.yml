@@ -12,7 +12,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: pac-al3/asignaciones
-          ref: main
+          ref: codex/corregir-pruebas-y-dominio
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -24,16 +25,10 @@ jobs:
       - run: |
           python -m pip install playwright
           python -m playwright install --with-deps chromium
-      - name: Aislar el espacio ficticio
+      - name: Preparar conexión de prueba
         run: |
-          python - <<'PY'
-          from pathlib import Path
-          p = Path('pruebas/web_test.py')
-          s = p.read_text()
-          old = '    if aislada:\n'
-          new = '    if aislada or (espacio and not mock):\n'
-          assert old in s
-          p.write_text(s.replace(old, new, 1))
-          PY
-      - name: Comprobar tutorial y servicios
-        run: python pruebas/web_test.py tutorial equilibrio
+          sudo apt-get update
+          sudo apt-get install -y postgresql
+          sudo env "PATH=$PATH" bash pruebas/nube/preparar.sh
+      - name: Ejecutar todas las pruebas de navegador
+        run: python -u pruebas/web_test.py
