@@ -5,87 +5,141 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
   cancel-in-progress: false
 
+env:
+  FUENTE: pac-al3/asignaciones
+
 jobs:
-  publicar:
+  # Fija el commit exacto: todos los trabajos prueban ese y es el que se publica, aunque main cambie mientras tanto.
+  revision:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+    outputs:
+      revision: ${{ steps.revision.outputs.revision }}
+      cambio: ${{ steps.revision.outputs.cambio }}
+      grupos: ${{ steps.revision.outputs.grupos }}
     steps:
-      - name: Obtener la versión publicada de Atril
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
-          repository: pac-al3/asignaciones
+          repository: ${{ env.FUENTE }}
           ref: main
-          fetch-depth: 0
-      - name: Comprobar si hay una versión nueva
+      - name: Comprobar si hay una versión nueva y qué grupos de pruebas tiene
         id: revision
         run: |
           revision=$(git rev-parse HEAD)
           anterior=$(curl -fsS --max-time 10 "https://mi-atril.github.io/revision.txt?run=$GITHUB_RUN_ID" || true)
-          if [ "$revision" = "$anterior" ]; then
-            echo "cambio=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "cambio=true" >> "$GITHUB_OUTPUT"
-          fi
+          if [ "$revision" = "$anterior" ]; then cambio=false; else cambio=true; fi
+          # sin lista de grupos (versiones anteriores), un solo grupo con todo
+          if [ -f pruebas/grupos.json ]; then grupos=$(jq -ce 'keys | select(length > 0)' pruebas/grupos.json); else grupos='["todo"]'; fi
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          echo "cambio=$cambio" >> "$GITHUB_OUTPUT"
+          echo "grupos=$grupos" >> "$GITHUB_OUTPUT"
+          echo "Versión $revision · cambio: $cambio · grupos: $grupos" >> "$GITHUB_STEP_SUMMARY"
+
+  comprobar:
+    needs: revision
+    if: needs.revision.outputs.cambio == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.FUENTE }}
+          ref: ${{ needs.revision.outputs.revision }}
       - uses: actions/setup-node@v4
-        if: steps.revision.outputs.cambio == 'true'
         with:
           node-version: 22
       - uses: pnpm/action-setup@v6
-        if: steps.revision.outputs.cambio == 'true'
       - uses: actions/setup-python@v5
-        if: steps.revision.outputs.cambio == 'true'
         with:
           python-version: '3.12'
       - name: Instalar dependencias
-        if: steps.revision.outputs.cambio == 'true'
         run: pnpm install --frozen-lockfile
       - name: Comprobar tipos, lógica, caché y traducciones
-        if: steps.revision.outputs.cambio == 'true'
         run: pnpm check
       - name: Comprobar los módulos compilados
-        if: steps.revision.outputs.cambio == 'true'
         run: |
           pnpm build
           git diff --exit-code -- js
       - name: Preparar navegador
-        if: steps.revision.outputs.cambio == 'true'
+        run: |
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Comprobar seguridad
+        run: python pruebas/seguridad_web.py
+
+  navegador:
+    needs: revision
+    if: needs.revision.outputs.cambio == 'true'
+    name: navegador (${{ matrix.grupo }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        grupo: ${{ fromJSON(needs.revision.outputs.grupos) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.FUENTE }}
+          ref: ${{ needs.revision.outputs.revision }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar dependencias
+        run: pnpm install --frozen-lockfile
+      - name: Preparar navegador
         run: |
           python -m pip install playwright
           python -m playwright install --with-deps chromium
       - name: Preparar conexión de prueba
-        if: steps.revision.outputs.cambio == 'true'
+        if: matrix.grupo == 'enlinea' || matrix.grupo == 'todo'
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql
           sudo env "PATH=$PATH" bash pruebas/nube/preparar.sh
-      - name: Comprobar seguridad, navegador y PWA
-        if: steps.revision.outputs.cambio == 'true'
+      - name: Pasar las pruebas del grupo
+        env:
+          GRUPO: ${{ matrix.grupo }}
         run: |
-          python pruebas/seguridad_web.py
-          python pruebas/web_test.py
-          python pruebas/web_test.py flujos_servicios pwa
+          if [ "$GRUPO" = todo ]; then python pruebas/web_test.py; else python pruebas/web_test.py --grupo "$GRUPO"; fi
+
+  # Solo si han pasado todos los trabajos anteriores: uno fallido, cancelado u omitido impide publicar.
+  publicar:
+    needs: [revision, comprobar, navegador]
+    if: needs.revision.outputs.cambio == 'true' && needs.comprobar.result == 'success' && needs.navegador.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ env.FUENTE }}
+          ref: ${{ needs.revision.outputs.revision }}
       - name: Preparar archivos publicados
-        if: steps.revision.outputs.cambio == 'true'
+        env:
+          REVISION: ${{ needs.revision.outputs.revision }}
         run: |
+          [ "$(git rev-parse HEAD)" = "$REVISION" ]
           mkdir _site
           git archive HEAD | tar -x -C _site
           git rev-parse HEAD > _site/revision.txt
       - uses: actions/configure-pages@v5
-        if: steps.revision.outputs.cambio == 'true'
       - uses: actions/upload-pages-artifact@v3
-        if: steps.revision.outputs.cambio == 'true'
         with:
           path: _site
       - name: Publicar
         id: deploy
-        if: steps.revision.outputs.cambio == 'true'
         uses: actions/deploy-pages@v4
