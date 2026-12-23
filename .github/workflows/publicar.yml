@@ -100,7 +100,7 @@ jobs:
           python -m pip install playwright
           python -m playwright install --with-deps chromium
       - name: Preparar conexión de prueba
-        if: matrix.grupo == 'enlinea' || matrix.grupo == 'todo'
+        if: startsWith(matrix.grupo, 'enlinea') || matrix.grupo == 'todo'
         run: |
           sudo apt-get update
           sudo apt-get install -y postgresql
