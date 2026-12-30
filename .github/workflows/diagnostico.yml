@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: pac-al3/asignaciones
+          token: ${{ secrets.FUENTE_LLAVE || github.token }}   # llave de solo lectura del código privado
           ref: codex/corregir-pruebas-y-dominio
           fetch-depth: 0
       - uses: actions/setup-node@v4
